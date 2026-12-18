@@ -20,28 +20,29 @@ button:disabled{opacity:.6;cursor:wait}
 </style>
 </head>
 <body>
-<form class="box" id="gate" autocomplete="off">
+<div class="box" id="gate">
   <h1>flitetest</h1>
-  <p>BHSmk2 flight test center. This page is encrypted; enter the password to unlock it.</p>
-  <input id="pw" type="password" placeholder="Password" aria-label="Password" autofocus required>
-  <button id="go" type="submit">Unlock</button>
+  <p id="gateMsg">Loading…</p>
   <div class="err" id="err" role="alert"></div>
-  <div class="small">Content is AES-256-GCM encrypted; it is decrypted only in your browser.</div>
-</form>
+</div>
 <script>
 (function(){
-  const form=document.getElementById('gate'), pw=document.getElementById('pw'), go=document.getElementById('go'), err=document.getElementById('err');
+  // No password prompt: the page unlocks itself. The site's data is still AES-256-GCM encrypted
+  // at rest (so the GitHub Action, import pipeline and worker auth are unchanged), but the key is
+  // shipped in this public file, so it is not a secret — this page is effectively public.
+  const SITE_PASSWORD='Apogee-MG4xEu-8775';
+  const gateMsg=document.getElementById('gateMsg'), err=document.getElementById('err');
   if(!window.isSecureContext||!window.crypto||!crypto.subtle||typeof DecompressionStream==='undefined'){
     const secureUrl='https://'+location.host+location.pathname;
     err.innerHTML = !window.isSecureContext
       ? 'This page must be opened over HTTPS. Use <a href="'+secureUrl+'">'+secureUrl+'</a>'
       : 'This browser is too old or is blocking the encryption features this page needs. Try an up-to-date Chrome, Edge, Firefox or Safari.';
-    go.disabled=true;
+    gateMsg.textContent='';
+    return;
   }
   let payload=null, tag=null;
   const tagOf = r => r.headers.get('etag') || r.headers.get('last-modified') || '';
   const loadPayload = () => payload || (payload = fetch('payload.bin', {cache:'no-cache'}).then(r=>{ if(!r.ok) throw new Error('fetch'); tag=tagOf(r); return r.arrayBuffer(); }));
-  loadPayload().catch(()=>{});
   async function decrypt(pass){
     const buf=new Uint8Array(await loadPayload());
     const salt=buf.slice(0,16), iv=buf.slice(16,28), ct=buf.slice(28);
@@ -62,20 +63,18 @@ button:disabled{opacity:.6;cursor:wait}
     (new Function(P.js))();
   }
   // Shared with the app (memory only): password for upload encryption / worker auth, live-update helpers.
-  window.__FT = { pw:null, timers:[], chat:[],
+  window.__FT = { pw:SITE_PASSWORD, timers:[], chat:[],
     get tag(){ return tag; },
     async remoteTag(){ const r=await fetch('payload.bin', {method:'HEAD', cache:'no-store'}); return r.ok ? tagOf(r) : null; },
     async reload(){ payload=null; const P=await decrypt(window.__FT.pw); boot(P); } };
-  form.addEventListener('submit', async e=>{
-    e.preventDefault(); err.textContent=''; go.disabled=true; go.textContent='Unlocking…';
+  (async()=>{
     let P;
-    try { P=await decrypt(pw.value); }
-    catch(x){ err.textContent = (x && x.message==='fetch') ? 'Could not load the encrypted data. Try reloading.' : 'Wrong password.'; go.disabled=false; go.textContent='Unlock'; pw.select(); return; }
-    go.textContent='Loading charts…';
-    try { await loadScript('plotly.min.js'); } catch(x){ err.textContent='Could not load the chart library.'; go.disabled=false; go.textContent='Unlock'; return; }
-    window.__FT.pw=pw.value;
+    try { P=await decrypt(SITE_PASSWORD); }
+    catch(x){ err.textContent='Could not load the site data. Try reloading.'; gateMsg.textContent=''; return; }
+    gateMsg.textContent='Loading charts…';
+    try { await loadScript('plotly.min.js'); } catch(x){ err.textContent='Could not load the chart library. Try reloading.'; gateMsg.textContent=''; return; }
     boot(P);
-  });
+  })();
 })();
 </script>
 </body>
