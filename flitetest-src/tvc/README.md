@@ -17,7 +17,8 @@ tvc/
   sim/       TvcListener.java   OpenRocket SimulationListener: closed-loop gimbal control
              TvcDemo.java       CLI: runs passive vs. TVC-controlled flight, compares them
   flight_controller/
-             tvc_controller.ino Arduino flight computer: IMU -> PD law -> 2 gimbal servos
+             tvc_controller.ino       Arduino flight computer: IMU -> PD law -> 2 gimbal servos
+             recovery_altimeter.ino   SEPARATE board: dual-deploy drogue/main altimeter
 ```
 
 ## 1. Physical mount (`cad/tvc_mount.*`)
@@ -79,6 +80,16 @@ fold the ESP32 + IMU + servo headers + power regulation into one board and order
 (no soldering) from a service like JLCPCB/PCBWay assembly. Deliberately not designed yet — the
 pin map and sensor choice are still "hypothetical" placeholders until phase-1 bring-up settles them.
 
+### Recovery bay (`recovery_bulkhead`, above the avionics bay)
+
+A second deck (`recovery_bulkhead`, 156 mm OD) sits on its own standoffs well above the TVC
+avionics bay — physically separated, with no electrical connection between the two bays. It
+carries `recovery_altimeter` (a barometric altimeter board), `ematch_terminals` (2 screw-terminal
+posts for the drogue/main e-matches), and `chute_pack` (a simplified cylindrical stand-in for the
+folded parachute + shock cord — model your actual chute's packed volume here before sizing the
+body tube section). See §4 below for why this bay's electronics are a separate board from the TVC
+computer, and the firmware that goes with it.
+
 ## 2. Simulation (`sim/TvcListener.java`, `sim/TvcDemo.java`)
 
 OpenRocket's simulator has no native vectored-thrust model — thrust is always axial. `TvcListener`
@@ -132,3 +143,23 @@ leverArm/Cm-Cyaw approximation and the real airframe won't match exactly.
 **Ground-test the gimbal and servo linkage by hand (and the control loop on a bench, rocket
 clamped down) before ever putting this on a pad.** This is a from-scratch amateur TVC stack, not
 a reviewed flight-safety-critical system — treat it accordingly.
+
+## 4. Recovery: dual-deploy altimeter (`flight_controller/recovery_altimeter.ino`)
+
+**On a SEPARATE board, MCU, and battery from the TVC computer** — matching the CAD's
+`recovery_bulkhead`, which physically isolates this bay from the TVC avionics bay with no shared
+wiring. This is deliberate: a bug, brownout, or crash in the experimental TVC control loop must
+never be able to reach the ejection charges. The altimeter does one job — barometric apogee
+detection fires the drogue, a set AGL altitude on the way down fires the main — with its own arm
+switch, continuity check, and MOSFET-driven (never direct-GPIO) e-match outputs. A backup timer
+fires the drogue anyway if apogee detection doesn't trigger within `BACKUP_APOGEE_TIMEOUT_MS`,
+matching how most commercial dual-deploy altimeters add a second chance.
+
+**Strongly consider a proven COTS altimeter (PerfectFlite StratoLogger, Eggtimer Quark/Proton,
+MissileWorks RRC3, etc.) for real flights** — either instead of this board, or as the second,
+independent deployment channel alongside it (standard practice: two independent altimeters, each
+wired to its own charge, is how most dual-deploy high-power flights are actually done). Live pyro
+charges that misfire or fail to fire can injure people and destroy the airframe. If you do fly
+this DIY board: ground-test every charge with the igniter removed from the BP first, bench-test
+the apogee/main logic against a pressure-pot or a simulated descent profile, and never work near a
+wired charge without shorting the e-match leads until you're ready to arm on the pad.

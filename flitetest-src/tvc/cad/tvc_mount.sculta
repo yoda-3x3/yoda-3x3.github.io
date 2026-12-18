@@ -93,5 +93,24 @@ imu_breakout = box(20,15,1.6, at=(-40,10,deck_z0+deck_h+0.8))
   | add(box(4,4,1, at=(-40,10,deck_z0+deck_h+2.1)))
   | mat("pcb_imu", color=(0.08,0.1,0.12), metallic=0.1, roughness=0.5)
 
-battery = box(34,52,10, at=(8,-55,deck_z0+deck_h+5))
+battery = box(34,52,10, at=(20,-55,deck_z0+deck_h+5))
   | mat("lipo_wrap", color=(0.85,0.55,0.05), metallic=0.0, roughness=0.6)
+
+# ---- recovery bay: physically separate from the TVC avionics bay (own bulkhead, no shared wiring --
+# standard safety practice, so a TVC software fault can never touch the ejection charges) ----
+bh_z0 = 70
+bh_h = 4
+bh_r = 78
+recovery_bulkhead = cyl(bh_r, bh_h, z0=bh_z0)
+  | add(cyl(3, bh_z0-(deck_z0+deck_h), axis=z), at=[(70*cos(a*pi/180), 70*sin(a*pi/180), (deck_z0+deck_h+bh_z0)/2) for a in [0,90,180,270]])
+  | mat("bulkhead_ply", color=(0.55,0.4,0.25), metallic=0.0, roughness=0.7)
+
+recovery_altimeter = box(30,20,1.6, at=(0,-50,bh_z0+bh_h+0.8))
+  | add(box(10,10,2, at=(0,-50,bh_z0+bh_h+2.6)))
+  | mat("pcb_recovery", color=(0.35,0.08,0.08), metallic=0.1, roughness=0.5)
+
+ematch_terminals = cyl(2, 8, axis=z, at=[(10,-50,bh_z0+bh_h+4), (-10,-50,bh_z0+bh_h+4)])
+  | mat("terminal_brass", color=(0.8,0.6,0.2), metallic=0.9, roughness=0.3)
+
+chute_pack = cyl(28, 55, axis=z, z0=bh_z0+bh_h+2)
+  | mat("ripstop_nylon", color=(0.85,0.2,0.2), metallic=0.0, roughness=0.9)
