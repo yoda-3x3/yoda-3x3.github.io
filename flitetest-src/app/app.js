@@ -13,7 +13,7 @@ const fmt = (x,n=1) => (x===null||x===undefined||isNaN(x)) ? '—' : Number(x).t
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const DIRS = [225,270,315], DIRN = {225:'from SW (225°)',270:'from W (270°)',315:'from NW (315°)'}, DSYM={225:'circle',270:'square',315:'triangle-up'};
 const TARGET_M = 243.84;
-const TABS = [['overview','Overview'],['design','Design & drawing'],['sweep','Wind sweep'],['profiles','Flight profiles'],['trajectory','Trajectory & landing'],['stability','Stability'],['recovery','Recovery'],['compare','Version compare'],['data','Data table'],['docs','Documents'],['method','Method']];
+const TABS = [['overview','Overview'],['design','Design & drawing'],['sweep','Wind sweep'],['profiles','Flight profiles'],['trajectory','Trajectory & landing'],['stability','Stability'],['recovery','Recovery'],['budget','Budget & parts'],['compare','Version compare'],['data','Data table'],['docs','Documents'],['method','Method']];
 let cur = D.versions[0], tab = 'overview';
 const state = { windIdx: 0, dir: 270, metric: 'apogee', qty: 'z', compareMetric: 'score', sortK: 'wind', sortAsc: true, dataDir: 'all' };
 
@@ -74,7 +74,7 @@ function render(){
   document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on', b.dataset.k===tab));
   document.querySelectorAll('main > section').forEach(s=>{ s.style.display = s.dataset.tab===tab ? '' : 'none'; });
   const sec = document.querySelector(`section[data-tab="${tab}"]`);
-  ({overview,design,sweep,profiles,trajectory,stability,recovery,compare,data,docs,method})[tab](sec);
+  ({overview,design,sweep,profiles,trajectory,stability,recovery,budget,compare,data,docs,method})[tab](sec);
 }
 function head(sec, title, sub, right=''){ sec.innerHTML = `<div class="sec-title"><div><h2>${title}</h2><p>${sub}</p></div><div>${right}</div></div>`; }
 function windSlider(sec, onchange){
@@ -280,6 +280,65 @@ function recovery(sec){
       shapes:[{type:'line',x0:sel.tapo,x1:sel.tapo,yref:'paper',y0:0,y1:1,line:{color:css('--muted'),dash:'dot'}}],annotations:[{x:sel.tapo,yref:'paper',y:1,text:'apogee',showarrow:false,yanchor:'bottom',font:{size:11}}]});
   };
   draw();
+}
+
+/* ---------- BUDGET & PARTS ---------- */
+// Shopping list for building BHSmk2 (29 mm F-motor TARC rocket): BT-80 payload section → 66/42 mm
+// transition → BT-60 booster, 29 mm motor mount, 3 fins, 1010 rail button, Jolly Logic AltimeterTwo.
+// US retail estimates, Dec 2026; actual prices vary by vendor and shipping.
+const BUDGET_TIERS = [
+  { name: 'Tier 1 — minimum flyable build', sub: 'One complete rocket, one motor, no spare parts.', items: [
+    ['BT-80 tube (payload section) + NC-80 ogive nose cone', 18],
+    ['BT-60 tube (booster, 300 mm)', 7],
+    ['66→42 mm transition cone', 18],
+    ['29 mm motor mount tube + 2 centering rings', 10],
+    ['Fin stock (3 fins, balsa or 1/8 in G10)', 15],
+    ['Rail buttons (1010)', 7],
+    ['Kevlar + elastic shock cord', 10],
+    ['Parachute, 20–24 in nylon', 16],
+    ['Nose ballast (lead shot, ~181 g)', 9],
+    ['Egg capsule foam + bulkheads', 8],
+    ['29/40-120 motor casing (AeroTech RMS)', 38],
+    ['F27R-8 reload (AeroTech)', 22],
+    ['Epoxy, sandpaper, recovery wadding', 15],
+  ] },
+  { name: 'Tier 2 — adds the real altimeter', sub: 'Everything in Tier 1, plus the AltimeterTwo and two more practice flights.', items: [
+    ['Jolly Logic AltimeterTwo', 58],
+    ['2 extra F27R-8 reloads (practice flights)', 44],
+    ['Fiberglass cloth + epoxy for fin fillets', 18],
+    ['Spare parachute + shock cord', 18],
+  ] },
+  { name: 'Tier 3 — practice-flight budget, spares', sub: 'Everything above, plus enough motors for a real practice season and crash insurance.', items: [
+    ['4 more F27R-8 reloads (5–6 total practice flights)', 88],
+    ['Spare nose cone + transition (crash insurance)', 35],
+    ['1010 launch rail, 6 ft', 45],
+    ['Second 29/40-120 casing (fly while one is being cleaned)', 38],
+  ] },
+  { name: 'Tier 4 — full competition-season kit', sub: 'Everything above, plus a backup altimeter and finishing supplies.', items: [
+    ['4 more F27R-8 reloads (8–10 total practice flights)', 88],
+    ['Spare fin set + booster tube', 25],
+    ['Backup altimeter (PerfectFlite PNUT, TARC-legal)', 55],
+    ['Finishing kit (primer, paint, fillers)', 25],
+  ] },
+];
+function budget(sec){
+  head(sec,'Budget & parts','A real shopping list to build '+cur.name+': '+cur.motor+', BT-80/BT-60 airframe, 29 mm mount, '+cur.chute+'. Four price tiers, each building on the last.');
+  const g=el('div',{class:'grid g2'}); sec.appendChild(g);
+  let running=0;
+  BUDGET_TIERS.forEach(tier=>{
+    const tierTotal=tier.items.reduce((a,b)=>a+b[1],0); running+=tierTotal;
+    const c=el('div',{class:'card'});
+    c.innerHTML=`<h3>${tier.name}</h3><p class="sub">${tier.sub}</p>`;
+    const tw=el('div',{class:'tablewrap',style:'max-height:none'}); const t=el('table');
+    t.innerHTML='<tr><th>Part</th><th class="num">Price</th></tr>'+
+      tier.items.map(([n,p])=>`<tr><td>${n}</td><td class="num">$${p}</td></tr>`).join('')+
+      `<tr><td><b>Tier subtotal</b></td><td class="num"><b>$${tierTotal}</b></td></tr>`+
+      `<tr><td><b>Running total</b></td><td class="num"><b>$${running}</b></td></tr>`;
+    tw.appendChild(t); c.appendChild(tw); g.appendChild(c);
+  });
+  const note=el('div',{class:'card',style:'margin-top:16px'});
+  note.innerHTML=`<h3>Notes</h3><p class="note">Eggs themselves (store-bought, for practice) are negligible cost and not counted. Prices are US retail estimates (Dec 2026) and vary by vendor, sale, and shipping — treat the tiers as a shape (what to buy first, then next), not exact invoices. This list targets the current motor (${cur.motor}) and airframe (${cur.ref} mm reference diameter, ${cur.length} mm long); switching motor or airframe changes the mount, casing, and reload line items.</p>`;
+  sec.appendChild(note);
 }
 
 /* ---------- COMPARE ---------- */
