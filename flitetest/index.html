@@ -59,7 +59,7 @@ button:disabled{opacity:.6;cursor:wait}
     const st=document.createElement('style'); st.id='appcss'; st.textContent=P.css; document.head.appendChild(st);
     document.title='flitetest';
     document.body.removeAttribute('style'); document.body.innerHTML=P.html;
-    window.__BHS_DATA=P.data;
+    window.__CAP_DATA=P.data;
     (new Function(P.js))();
   }
   // Shared with the app (memory only): password for upload encryption / worker auth, live-update helpers.

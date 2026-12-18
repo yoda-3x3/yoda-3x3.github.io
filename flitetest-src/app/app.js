@@ -1,5 +1,5 @@
 (function(){
-const D = window.__BHS_DATA;
+const D = window.__CAP_DATA;
 const FT = window.__FT || { timers:[], chat:[] };
 const escH = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Imported versions carry text typed by teammates: escape it once, since the views build HTML strings.
@@ -283,7 +283,7 @@ function recovery(sec){
 }
 
 /* ---------- BUDGET & PARTS ---------- */
-// Shopping list for building BHSmk2 (29 mm F-motor TARC rocket): BT-80 payload section → 66/42 mm
+// Shopping list for building CAPmk2 (29 mm F-motor TARC rocket): BT-80 payload section → 66/42 mm
 // transition → BT-60 booster, 29 mm motor mount, 3 fins, 1010 rail button, Jolly Logic AltimeterTwo.
 // US retail estimates, Dec 2026; actual prices vary by vendor and shipping.
 const BUDGET_TIERS = [

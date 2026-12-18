@@ -1,5 +1,5 @@
 // Auto-generated general-arrangement drawing (B-size sheet, SVG, millimetres) from FliteTest.java meta.json.
-// Layout follows the hand-made BHS-MK2-002 drawing: front view, end view, fin detail, section with
+// Layout follows the hand-made CAP-MK2-002 drawing: front view, end view, fin detail, section with
 // item balloons + CG/CP, parts list, flight-performance table, notes, revision block and title block.
 
 const W = 431.8, H = 279.4;                       // ANSI B landscape
@@ -49,7 +49,7 @@ function table(x, y, cols, rows, rowH, head) { // cols: [[title, width, align]]
   return { svg: s, bottom: yy };
 }
 
-export function drawingSvg({ meta, version, calm, dwgNo, org = 'BHS ROCKETRY — ARC 2027' }) {
+export function drawingSvg({ meta, version, calm, dwgNo, org = 'CAP ROCKETRY — ARC 2027' }) {
   const C = (meta.comps || []).map(([type, name, g, x, len, od, id, geo]) => ({ type, name, g, x, len, od, id, geo: geo || {} }));
   const ext = C.filter(c => ['NoseCone', 'Transition', 'BodyTube'].includes(c.type)).sort((a, b) => a.x - b.x);
   const fins = C.filter(c => /FinSet$/.test(c.type) && c.geo.pts);
