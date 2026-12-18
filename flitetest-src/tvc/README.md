@@ -54,6 +54,31 @@ Design notes:
     before flying.
   - Re-run the calc with your motor's real peak thrust and your actual lever arms before buying servos.
 
+### Avionics bay (deck above the gimbal)
+
+A deck (`avionics_deck`, 160 mm OD) sits on standoffs above `fixed_ring`, carrying the 2 gimbal
+servos, the flight computer + IMU, and the battery. Pushrod routing from each servo down to its
+tab is **collision-checked, not just a straight drop**: a straight line from servo to tab would
+run right through the opposite axis's pivot pins or straight through the rings' solid walls. Each
+rod instead runs (1) wide — outside `fixed_ring`'s 50 mm OD — past both rings, (2) narrows into a
+24-28 mm radius corridor (outside `motor_cup`'s 24 mm OD, inside `gimbal_ring`'s 28 mm bore), then
+(3) swings the last ~20° over to its tab. Every segment was checked with Sculta's `clearance()`
+query (not just eyeballed) — see the comments in `tvc_mount.sculta` for the margins at each step,
+and note that a tube's sharp bend can bulge past its nominal radius on the convex side, so bend
+points are kept a few mm clear of each ring's z-boundary rather than flush with it. The two
+remaining `PART_INTERSECTION` lint warnings (pushrod↔servo-horn, pushrod↔tab) are the intended
+mechanical attachment points, not clashes.
+
+**Phase 1 (now) — dev board, no soldering:** an ESP32 dev board (e.g. ESP32-DevKitC) + MPU6050
+breakout, wired with jumper cables, matching `flight_controller/tvc_controller.ino`. The CAD's
+`flight_computer`/`imu_breakout` parts are sized to an ESP32-DevKitC footprint (55×28 mm) and a
+typical small MPU6050 breakout (20×15 mm) as placeholders for this phase.
+
+**Phase 2 (later) — custom PCB:** once phase-1 wiring/pinout is proven on the bench and in flight,
+fold the ESP32 + IMU + servo headers + power regulation into one board and order it fab+assembled
+(no soldering) from a service like JLCPCB/PCBWay assembly. Deliberately not designed yet — the
+pin map and sensor choice are still "hypothetical" placeholders until phase-1 bring-up settles them.
+
 ## 2. Simulation (`sim/TvcListener.java`, `sim/TvcDemo.java`)
 
 OpenRocket's simulator has no native vectored-thrust model — thrust is always axial. `TvcListener`
@@ -91,7 +116,12 @@ Writes `out_dir/summary.txt` (passive vs. TVC apogee/drift/max AoA) and `out_dir
 
 ## 3. Flight computer (`flight_controller/tvc_controller.ino`)
 
-Arduino sketch: MPU6050 IMU → complementary filter for tilt → the same rate-damped proportional
+Targets an **ESP32 dev board** (3.3V logic — see the file header for the servo/IMU wiring notes
+and why the ESP32Servo library is needed instead of the AVR `Servo.h`). Power the two gimbal
+servos from a separate 5-6V BEC/battery rail (the `battery` part on the deck), grounds common with
+the ESP32 — never off the ESP32's own 3.3V/5V pin, which servo stall current will brown out.
+
+MPU6050 IMU → complementary filter for tilt → the same rate-damped proportional
 law as the simulator → two gimbal servos. Phase state machine (`IDLE → ARMED → BURNOUT → SAFE`)
 arms on a launch accel spike, disables correction once the motor burns out (so the gimbal doesn't
 flail uselessly once there's no thrust to vector), and fails safe (centers and latches off) if the

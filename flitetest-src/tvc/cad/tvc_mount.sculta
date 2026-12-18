@@ -10,8 +10,8 @@ ring_h = 20
 mount_r = (fixed_ro + fixed_ri) / 2
 fixed_ring = pipe(fixed_ro, fixed_ri, ring_h, z0=0)
   | cut(cyl(1.6, 30, axis=z), at=[(mount_r*cos(a*pi/180), mount_r*sin(a*pi/180), 10) for a in [45,135,225,315]])
-  | add(cyl(4, 20, axis=x), at=[(40,0,10), (-40,0,10)])
-  | mat("yoke_aluminum", color=(0.72,0.74,0.77), metallic=0.85, roughness=0.35)
+  | add(cyl(4, 14, axis=x), at=[(43,0,10), (-43,0,10)]) # pins only span the ring wall (36-50): they must NOT
+  | mat("yoke_aluminum", color=(0.72,0.74,0.77), metallic=0.85, roughness=0.35) # reach into the pushrod corridor at r~24-28
 
 # ---- gimbal ring: pitch axis from fixed_ring, yaw axis to motor_cup ----
 gimbal_ro = 36
@@ -40,3 +40,58 @@ motor_cup = motor_cup | add(_pitch_tab) | add(_yaw_tab)
 # ---- nozzle: diverging exhaust bell, gimbals as one rigid body with motor_cup ----
 nozzle = cone(8, 18, 15, z0=-85)
   | mat("nozzle_graphite", color=(0.1,0.1,0.11), metallic=0.1, roughness=0.8)
+
+# ---- avionics bay: deck mounted on fixed_ring, 2 gimbal servos, ESP32+MPU6050 flight computer, battery, pushrods ----
+# Pushrod routing is collision-checked against the pivot pins and ring walls, not just a straight
+# drop: each rod runs (1) wide, outside fixed_ring's OD, past both rings, (2) narrows into the
+# 24-28 mm radius corridor that clears motor_cup's OD (24) while staying inside gimbal_ring's
+# bore (28), then (3) swings the last ~20 deg over to its tab. Corridor placed off-axis from the
+# tab's own angle so it never shares space with that ring's pivot pins.
+deck_r = 80
+deck_z0 = 24
+deck_h = 3
+bypass_r = 54   # must clear fixed_ring's OD (50)
+corridor_r = 27 # must stay between motor_cup's OD (24) and gimbal_ring's ID (28)
+pitch_rod_deg = 20   # offset from the pitch tab's 0 deg so the corridor misses the pitch pivot pins
+yaw_rod_deg = 70     # offset from the yaw tab's 90 deg so the corridor misses the yaw pivot pins
+def px(r,a) = r*cos(a*pi/180)
+def py(r,a) = r*sin(a*pi/180)
+pbx = px(bypass_r, pitch_rod_deg); pby = py(bypass_r, pitch_rod_deg)
+pcx = px(corridor_r, pitch_rod_deg); pcy = py(corridor_r, pitch_rod_deg)
+ybx = px(bypass_r, yaw_rod_deg); yby = py(bypass_r, yaw_rod_deg)
+ycx = px(corridor_r, yaw_rod_deg); ycy = py(corridor_r, yaw_rod_deg)
+
+avionics_deck = cyl(deck_r, deck_h, z0=deck_z0)
+  | cut(cyl(1.6, 30, axis=z), at=[(mount_r*cos(a*pi/180), mount_r*sin(a*pi/180), deck_z0+deck_h/2) for a in [45,135,225,315]])
+  | cut(cyl(4.2, 10, axis=z), at=[(pbx,pby,25.5), (ybx,yby,25.5)])
+  | add(cyl(2.5, deck_z0-ring_h, axis=z), at=[(mount_r*cos(a*pi/180), mount_r*sin(a*pi/180), (ring_h+deck_z0)/2) for a in [45,135,225,315]])
+  | mat("deck_fiberglass", color=(0.75,0.7,0.5), metallic=0.0, roughness=0.6)
+
+pitch_servo = box(40,20,38, at=(pbx,pby,deck_z0+deck_h+19), rot=(0,0,pitch_rod_deg))
+  | add(cyl(3,10,axis=z), at=(pbx,pby,25.5))
+  | add(cyl(8,2,axis=z), at=(pbx,pby,21))
+  | mat("servo_case", color=(0.12,0.14,0.2), metallic=0.1, roughness=0.5)
+yaw_servo = box(40,20,38, at=(ybx,yby,deck_z0+deck_h+19), rot=(0,0,yaw_rod_deg))
+  | add(cyl(3,10,axis=z), at=(ybx,yby,25.5))
+  | add(cyl(8,2,axis=z), at=(ybx,yby,21))
+  | mat("servo_case", color=(0.12,0.14,0.2), metallic=0.1, roughness=0.5)
+
+# bend points sit a few mm below the rings' z=0 floor (not exactly at it): a tube's miter join at a
+# sharp bend can bulge past its nominal radius on the convex side, so putting the bend flush with a
+# ring's boundary is not safe margin -- verified clear with clearance() before and after this change.
+pushrod_pitch = tube([(pbx,pby,21), (pbx,pby,-5), (pcx,pcy,-15), (pcx,pcy,-50), (30,0,-53.5)], r=1.5)
+  | mat("steel_rod", color=(0.6,0.6,0.62), metallic=0.9, roughness=0.3)
+pushrod_yaw = tube([(ybx,yby,21), (ybx,yby,-5), (ycx,ycy,-15), (ycx,ycy,-50), (0,30,-53.5)], r=1.5)
+  | mat("steel_rod", color=(0.6,0.6,0.62), metallic=0.9, roughness=0.3)
+
+# Phase-1 system design: ESP32 dev board (placeholder footprint, ~ESP32-DevKitC) + MPU6050 breakout,
+# no custom PCB yet -- see ../README.md "avionics" section.
+flight_computer = box(55,28,1.6, at=(-40,-20,deck_z0+deck_h+0.8))
+  | add(box(18,25,3, at=(-40,-20,deck_z0+deck_h+2.3)))
+  | mat("pcb", color=(0.08,0.35,0.15), metallic=0.1, roughness=0.5)
+imu_breakout = box(20,15,1.6, at=(-40,10,deck_z0+deck_h+0.8))
+  | add(box(4,4,1, at=(-40,10,deck_z0+deck_h+2.1)))
+  | mat("pcb_imu", color=(0.08,0.1,0.12), metallic=0.1, roughness=0.5)
+
+battery = box(34,52,10, at=(8,-55,deck_z0+deck_h+5))
+  | mat("lipo_wrap", color=(0.85,0.55,0.05), metallic=0.0, roughness=0.6)

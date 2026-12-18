@@ -3,13 +3,21 @@
  * NOT for TARC-scored flights (TARC bans active guidance/control). Fly this on a separate,
  * non-competition airframe, on a field/waiver that allows experimental active-control rockets.
  *
- * Hardware:
- *   - MCU: any Arduino-compatible board fast enough for ~200 Hz loop (e.g. Teensy 4.0, or an
- *     Uno/Nano for a slower ~100 Hz loop -- a 6-axis IMU read + 2 servo writes is light enough).
- *   - IMU: MPU6050 (accel+gyro, I2C). Gyro only is also acceptable (see useAccelTilt below).
- *   - 2x metal-gear digital servos on the pitch/yaw gimbal pushrod tabs (see ../README.md for sizing).
- *   - Servos driven directly off a BEC/5V rail separate from the MCU's own supply if possible
- *     (servo stall current can brown out a 5V Arduino).
+ * Hardware (phase 1 -- dev-board build, no soldering: jumper wires + pre-soldered breakouts):
+ *   - MCU: an ESP32 dev board (e.g. ESP32-DevKitC / "ESP32 Dev Module" in the Arduino IDE boards
+ *     list). Plenty fast for this ~200 Hz loop with headroom for WiFi/BLE telemetry later.
+ *     NOTE 3.3V LOGIC: the ESP32's GPIOs are 3.3V only (not 5V tolerant). Most hobby servos accept
+ *     a 3.3V PWM signal fine (it's above their logic-high threshold); the MPU6050 breakout below
+ *     is 3.3V-native. Power the servos from a separate 5-6V BEC/battery rail (grounds common with
+ *     the ESP32), never from the ESP32's own 3.3V/5V pin -- servo stall current will brown it out.
+ *   - IMU: MPU6050 breakout (accel+gyro, I2C, 3.3V). SDA/SCL -> ESP32 default I2C pins (GPIO21/22
+ *     on most dev boards; confirm against your specific board's pinout silkscreen).
+ *   - 2x metal-gear digital servos on the pitch/yaw gimbal pushrod tabs (see ../README.md for sizing),
+ *     on PWM-capable GPIOs, driven via the ESP32Servo library (the AVR `Servo.h` API doesn't target
+ *     the ESP32's LEDC PWM hardware).
+ *   - This is a placeholder/"hypothetical" pin map for system-design purposes -- confirm pin
+ *     numbers against your exact dev board before wiring (some GPIOs are input-only or strapping
+ *     pins and shouldn't drive a servo or the I2C bus).
  *
  * Control law: same rate-damped proportional law as sim/TvcListener.java, run on gyro rate +
  * complementary-filtered tilt instead of OpenRocket's AoA, so the two are meant to be tuned together:
@@ -24,15 +32,19 @@
  *              existing altimeter/ejection charge, not this board.
  *   SAFE    -> on any fault (IMU timeout, tilt beyond TUMBLE_ANGLE_DEG) center the servos and
  *              latch off; never fights a tumble recovery or a parachute descent.
+ *
+ * Library: install "ESP32Servo" (Kevin Harrington / madhephaestus) via Library Manager --
+ * it provides the same Servo.attach()/write() API used below, targeting the ESP32's LEDC hardware.
  */
 #include <Wire.h>
-#include <Servo.h>
+#include <ESP32Servo.h>
 
-// ---- pins ----
-const int PITCH_SERVO_PIN = 9;
-const int YAW_SERVO_PIN = 10;
-const int STATUS_LED_PIN = 13;
-const int MPU_ADDR = 0x68;
+// ---- pins (placeholder ESP32-DevKitC map -- confirm against your actual board's silkscreen;
+//      avoid strapping pins GPIO0/2/12/15 and input-only pins GPIO34-39 for the servo outputs) ----
+const int PITCH_SERVO_PIN = 25;
+const int YAW_SERVO_PIN = 26;
+const int STATUS_LED_PIN = 2;   // many ESP32 DevKits have an onboard LED here; move off if used for I2C/strapping
+const int MPU_ADDR = 0x68;      // SDA/SCL: board default I2C pins (commonly GPIO21/22) via Wire.begin()
 
 // ---- control tuning (start conservative; match sim/TvcListener.java Kp/Kd as a first guess,
 //      then retune from logged flight data -- these two controllers do NOT need identical gains) ----
