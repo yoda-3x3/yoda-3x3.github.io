@@ -1,0 +1,42 @@
+# ARC Rocket thrust-vectoring (TVC) gimbal mount — learning/demo concept, NOT for TARC-scored flights.
+# Two-axis cardan gimbal: fixed_ring (bolts to airframe bulkhead) -> gimbal_ring (pitch) -> motor_cup (yaw) -> nozzle.
+# All dims mm. Motor assumed ~38 mm case OD (42 mm incl. wrap), two pivot axes offset 90 deg, two servo pushrod tabs near the nozzle for max moment arm.
+units("mm")
+
+# ---- fixed outer yoke: mounts to the rocket's internal bulkhead ----
+fixed_ro = 50
+fixed_ri = 40
+ring_h = 20
+mount_r = (fixed_ro + fixed_ri) / 2
+fixed_ring = pipe(fixed_ro, fixed_ri, ring_h, z0=0)
+  | cut(cyl(1.6, 30, axis=z), at=[(mount_r*cos(a*pi/180), mount_r*sin(a*pi/180), 10) for a in [45,135,225,315]])
+  | add(cyl(4, 20, axis=x), at=[(40,0,10), (-40,0,10)])
+  | mat("yoke_aluminum", color=(0.72,0.74,0.77), metallic=0.85, roughness=0.35)
+
+# ---- gimbal ring: pitch axis from fixed_ring, yaw axis to motor_cup ----
+gimbal_ro = 36
+gimbal_ri = 28
+gimbal_ring = pipe(gimbal_ro, gimbal_ri, ring_h, z0=0)
+  | cut(cyl(4.2, 80, axis=x), at=(0,0,10))
+  | add(cyl(3.5, 12, axis=y), at=[(0,26,10), (0,-26,10)])
+  | mat("gimbal_titanium", color=(0.62,0.63,0.66), metallic=0.9, roughness=0.3)
+
+# ---- motor cup: holds the motor casing, carries the nozzle and both servo pushrod tabs ----
+cup_ro = 24
+cup_ri = 21
+cup_top = 20
+cup_bot = -70
+motor_cup = pipe(cup_ro, cup_ri, cup_top - cup_bot, z0=cup_bot)
+  | cut(cyl(4.2, 80, axis=y), at=(0,0,10))
+  | mat("motor_case", color=(0.55,0.17,0.15), metallic=0.2, roughness=0.6)
+
+_pitch_tab = box(20,8,3, at=(30,0,-55))
+  | cut(cyl(1.5, 6, axis=z), at=(30,0,-55))
+_yaw_tab = box(8,20,3, at=(0,30,-55))
+  | cut(cyl(1.5, 6, axis=z), at=(0,30,-55))
+motor_cup = motor_cup | add(_pitch_tab) | add(_yaw_tab)
+  | mat("motor_case", color=(0.55,0.17,0.15), metallic=0.2, roughness=0.6)
+
+# ---- nozzle: diverging exhaust bell, gimbals as one rigid body with motor_cup ----
+nozzle = cone(8, 18, 15, z0=-85)
+  | mat("nozzle_graphite", color=(0.1,0.1,0.11), metallic=0.1, roughness=0.8)
