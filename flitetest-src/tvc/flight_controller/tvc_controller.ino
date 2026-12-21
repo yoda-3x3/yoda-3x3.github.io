@@ -35,9 +35,23 @@
  *
  * Library: install "ESP32Servo" (Kevin Harrington / madhephaestus) via Library Manager --
  * it provides the same Servo.attach()/write() API used below, targeting the ESP32's LEDC hardware.
+ *
+ * Ground-station telemetry (optional, one-way downlink only):
+ * A Raspberry Pi 5 on the ground can receive live telemetry over a LoRa radio link -- see
+ * ../ground_station/pi5_lora_ground_station.py and its header for the Pi5 side and wiring.
+ * This is RECEIVE-ONLY on the rocket: the ground station never sends anything back, and the
+ * ESP32 flies and controls the gimbal exactly the same whether or not a Pi5 is listening, powered,
+ * or even plugged in -- telemetry TX is fire-and-forget and must never be able to block, stall, or
+ * gate the ~200 Hz control loop above. Install the "LoRa" library (Sandeep Mistry) via Library
+ * Manager. Requires a cheap SX1276/77/78-class LoRa breakout (e.g. "RA-02", "RFM95") wired to the
+ * ESP32's default VSPI pins (SCK18/MISO19/MOSI23) plus NSS/RST/DIO0 below -- 3.3V logic/power only,
+ * same rail as the IMU. Set LORA_FREQUENCY_HZ to a frequency legal for your region/power level
+ * (915E6 US, 868E6 EU, 433E6 many other regions) and match it on the Pi5 side.
  */
 #include <Wire.h>
 #include <ESP32Servo.h>
+#include <SPI.h>
+#include <LoRa.h>
 
 // ---- pins (placeholder ESP32-DevKitC map -- confirm against your actual board's silkscreen;
 //      avoid strapping pins GPIO0/2/12/15 and input-only pins GPIO34-39 for the servo outputs) ----
@@ -45,6 +59,25 @@ const int PITCH_SERVO_PIN = 25;
 const int YAW_SERVO_PIN = 26;
 const int STATUS_LED_PIN = 2;   // many ESP32 DevKits have an onboard LED here; move off if used for I2C/strapping
 const int MPU_ADDR = 0x68;      // SDA/SCL: board default I2C pins (commonly GPIO21/22) via Wire.begin()
+
+// ---- LoRa telemetry downlink to the Pi5 ground station (optional -- see note above) ----
+const int LORA_NSS_PIN = 5;
+const int LORA_RST_PIN = 14;
+const int LORA_DIO0_PIN = 27;
+const long LORA_FREQUENCY_HZ = 915E6;   // US ISM band -- change to 868E6 (EU) / 433E6 elsewhere, match the Pi5
+const unsigned long TELEMETRY_PERIOD_MS = 100; // 10 Hz downlink -- plenty for a ground display, cheap on airtime
+bool loraOk = false;
+unsigned long lastTelemetryMs = 0;
+
+#pragma pack(push, 1)
+struct TelemetryPacket {
+  uint32_t t_ms;
+  uint8_t phase;
+  float pitch_deg, yaw_deg;
+  float pitch_defl_deg, yaw_defl_deg;
+  float az_g;
+};
+#pragma pack(pop)
 
 // ---- control tuning (start conservative; match sim/TvcListener.java Kp/Kd as a first guess,
 //      then retune from logged flight data -- these two controllers do NOT need identical gains) ----
@@ -120,6 +153,24 @@ void setup() {
   Serial.println("t_ms,phase,pitch_deg,yaw_deg,pitch_defl,yaw_defl,az_g");
   lastLoopMs = millis();
   lastImuOkMs = lastLoopMs;
+
+  // LoRa ground-station telemetry: best-effort only. If no module is wired up, or it fails to
+  // init, the flight computer logs it and carries on flying with zero telemetry -- this must
+  // never be a precondition for flight.
+  LoRa.setPins(LORA_NSS_PIN, LORA_RST_PIN, LORA_DIO0_PIN);
+  loraOk = LoRa.begin(LORA_FREQUENCY_HZ);
+  Serial.println(loraOk ? "LoRa telemetry: OK" : "LoRa telemetry: not found, flying without it");
+}
+
+void sendTelemetry(unsigned long now, float pitchDefl, float yawDefl, float azG) {
+  if (!loraOk || now - lastTelemetryMs < TELEMETRY_PERIOD_MS) return;
+  lastTelemetryMs = now;
+  TelemetryPacket pkt = { (uint32_t)now, (uint8_t)phase, pitchAngleDeg, yawAngleDeg, pitchDefl, yawDefl, azG };
+  // Async TX (true) -- LoRa.endPacket() would otherwise block for the radio's airtime (tens of ms
+  // at these settings); that can never be allowed to stall the control loop above.
+  LoRa.beginPacket();
+  LoRa.write((uint8_t *)&pkt, sizeof(pkt));
+  LoRa.endPacket(true);
 }
 
 void loop() {
@@ -174,6 +225,7 @@ void loop() {
   }
   writeServos(pitchDefl, yawDefl);
   digitalWrite(STATUS_LED_PIN, phase == ARMED ? HIGH : LOW);
+  sendTelemetry(now, pitchDefl, yawDefl, az);
 
   Serial.print(now); Serial.print(',');
   Serial.print(phase); Serial.print(',');

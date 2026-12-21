@@ -19,6 +19,8 @@ tvc/
   flight_controller/
              tvc_controller.ino       Arduino flight computer: IMU -> PD law -> 2 gimbal servos
              recovery_altimeter.ino   SEPARATE board: dual-deploy drogue/main altimeter
+  ground_station/
+             pi5_lora_ground_station.py  Raspberry Pi 5: receives the ESP32's LoRa telemetry, logs it
 ```
 
 ## 1. Physical mount (`cad/tvc_mount.*`)
@@ -163,3 +165,30 @@ charges that misfire or fail to fire can injure people and destroy the airframe.
 this DIY board: ground-test every charge with the igniter removed from the BP first, bench-test
 the apogee/main logic against a pressure-pot or a simulated descent profile, and never work near a
 wired charge without shorting the e-match leads until you're ready to arm on the pad.
+
+## 5. Ground station: ESP32 → Raspberry Pi 5 telemetry (`ground_station/pi5_lora_ground_station.py`)
+
+**The Pi5 stays on the ground — it does not fly.** The ESP32 is the only thing onboard the rocket;
+it flies and controls the gimbal completely autonomously whether or not the Pi5, the radio link, or
+anyone on the ground is even paying attention. This is a one-way **telemetry downlink only** — the
+ground station never transmits anything back up, so there's no "someone on the ground flies the
+rocket by radio" failure mode and no uplink command path to secure. Losing the link mid-flight
+costs you live data, nothing else.
+
+**Link:** a cheap SX1276/77/78-class LoRa radio module (e.g. "RA-02"/"RFM95") on each end — much
+longer range and far more reliable through a changing rocket orientation than the ESP32's built-in
+WiFi, which is the usual reason amateur rocketry telemetry uses LoRa/sub-GHz radios instead.
+`tvc_controller.ino` sends a compact ~20-byte packet (timestamp, flight phase, pitch/yaw tilt,
+commanded deflections, axial accel) at 10 Hz over an **async, non-blocking** radio call
+(`LoRa.endPacket(true)`) — the control loop must never be allowed to stall waiting on radio airtime,
+so telemetry TX is strictly best-effort and silently does nothing if the module isn't wired up.
+
+**Pi5 side:** `pi5_lora_ground_station.py` is a from-scratch, dependency-light SX127x driver
+(straight SPI register access, same register-level style as the IMU/altimeter code — no flaky
+Python LoRa package to chase) that receives packets over the Pi5's hardware SPI0 header, logs them
+to CSV, and prints a live one-line readout with signal strength. Needs `pip install spidev gpiozero
+lgpio` and SPI enabled (`raspi-config` → Interface Options → SPI). **Use gpiozero with the lgpio
+backend, not the classic RPi.GPIO package** — RPi.GPIO doesn't reliably support the Pi5's newer RP1
+GPIO chip. Full wiring table and the matching `LORA_FREQUENCY_HZ`/region note are in the script's
+own header — the two ends must agree on frequency (915 MHz US / 868 MHz EU / 433 MHz elsewhere) or
+nothing arrives and it won't look like an error, just silence.
