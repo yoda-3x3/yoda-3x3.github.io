@@ -11,14 +11,15 @@ const $ = (s, r=document) => r.querySelector(s);
 const el = (tag, attrs={}, html='') => { const e=document.createElement(tag); for(const k in attrs){ if(k==='class') e.className=attrs[k]; else e.setAttribute(k,attrs[k]); } if(html) e.innerHTML=html; return e; };
 const fmt = (x,n=1) => (x===null||x===undefined||isNaN(x)) ? '—' : Number(x).toFixed(n);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const DIRS = [225,270,315], DIRN = {225:'from SW (225°)',270:'from W (270°)',315:'from NW (315°)'}, DSYM={225:'circle',270:'square',315:'triangle-up'};
+const DIRS = [0,45,90,135,180,225,270,315], DIRN = {0:'from N (0°)',45:'from NE (45°)',90:'from E (90°)',135:'from SE (135°)',180:'from S (180°)',225:'from SW (225°)',270:'from W (270°)',315:'from NW (315°)'},
+  DSYM = {0:'diamond',45:'cross',90:'x',135:'star',180:'hexagon',225:'circle',270:'square',315:'triangle-up'};
 const TARGET_M = 243.84;
-const TABS = [['overview','Overview'],['design','Design & drawing'],['sweep','Wind sweep'],['profiles','Flight profiles'],['trajectory','Trajectory & landing'],['stability','Stability'],['recovery','Recovery'],['budget','Budget & parts'],['compare','Version compare'],['data','Data table'],['docs','Documents'],['method','Method']];
+const TABS = [['overview','Overview'],['design','Design & drawing'],['tunnel','Wind tunnel'],['sweep','Wind sweep'],['profiles','Flight profiles'],['trajectory','Trajectory & landing'],['stability','Stability'],['recovery','Recovery'],['budget','Budget & parts'],['compare','Version compare'],['data','Data table'],['docs','Documents'],['method','Method']];
 let cur = D.versions[0], tab = 'overview';
 const state = { windIdx: 0, dir: 270, metric: 'apogee', qty: 'z', compareMetric: 'score', sortK: 'wind', sortAsc: true, dataDir: 'all' };
 
 /* ---------- helpers ---------- */
-function dircol(d){ return {225:css('--s1'),270:css('--s2'),315:css('--s3')}[d]; }
+function dircol(d){ const palette=[css('--s1'),css('--s2'),css('--s3'),css('--s4'),css('--s5'),css('--s6'),css('--s1'),css('--s2')]; return palette[DIRS.indexOf(d)%palette.length]; }
 function vcol(i){ return [css('--s1'),css('--s2'),css('--s3'),css('--s4'),css('--s5'),css('--s6')][i%6]; }
 function windRamp(w, wmax=10.3){ const t=Math.max(0,Math.min(1,w/wmax)); const a=[134,182,239], b=[13,54,107]; return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')})`; }
 function rows(v, dir){ const s=v.summary, out=[]; for(let i=0;i<s.run.length;i++){ if(dir!==undefined && dir!=='all' && s.dir[i]!==+dir) continue; const r={}; for(const k in s) r[k]=s[k][i]; out.push(r);} return out; }
@@ -62,7 +63,7 @@ const unesc = s => { const t=document.createElement('textarea'); t.innerHTML=s; 
 D.versions.forEach((v,i)=>{ const o=el('option',{value:i}); o.textContent=(v.imported?unesc(v.name):v.name)+(v.imported?` · imported ${v.date}`:''); vpick.appendChild(o); });
 { const i=D.versions.findIndex(v=>v.key===FT.select); if(i>=0){ cur=D.versions[i]; vpick.value=i; } }
 vpick.onchange=()=>{ cur=D.versions[+vpick.value]; FT.select=cur.key; state.windIdx=Math.min(state.windIdx, windList(cur).length-1); render(); };
-$('#foot').textContent=`Simulated with OpenRocket 24.12 (RK4, Barrowman). 123 runs per version: wind 0–10.3 m/s in 0.257 m/s steps from 225°, 270°, 315°, 10% turbulence. ${D.versions.length} versions · updated ${D.generated}.`;
+$('#foot').textContent=`Simulated with OpenRocket 24.12 (RK4, Barrowman). Up to 648 runs per version: wind 0–10.3 m/s in 0.13 m/s (0.25 kt) steps from all 8 compass directions, plus a 60-run field-conditions matrix (rod angle, turbulence, temperature). ${D.versions.length} versions · updated ${D.generated}.`;
 const tabsEl=$('#tabs');
 TABS.forEach(([k,l])=>{ const b=el('button',{class:'tab','data-k':k}); b.textContent=l; b.onclick=()=>{ tab=k; location.hash=k; render(); }; tabsEl.appendChild(b); });
 if(location.hash && TABS.some(t=>t[0]===location.hash.slice(1))) tab=location.hash.slice(1);
@@ -74,7 +75,7 @@ function render(){
   document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on', b.dataset.k===tab));
   document.querySelectorAll('main > section').forEach(s=>{ s.style.display = s.dataset.tab===tab ? '' : 'none'; });
   const sec = document.querySelector(`section[data-tab="${tab}"]`);
-  ({overview,design,sweep,profiles,trajectory,stability,recovery,budget,compare,data,docs,method})[tab](sec);
+  ({overview,design,tunnel,sweep,profiles,trajectory,stability,recovery,budget,compare,data,docs,method})[tab](sec);
 }
 function head(sec, title, sub, right=''){ sec.innerHTML = `<div class="sec-title"><div><h2>${title}</h2><p>${sub}</p></div><div>${right}</div></div>`; }
 function windSlider(sec, onchange){
@@ -140,6 +141,80 @@ function design(sec){
   tw.appendChild(t); c3.appendChild(tw); sec.appendChild(c3);
 }
 
+/* ---------- WIND TUNNEL (3-D body built from the .ork geometry) ---------- */
+function buildEnvelope(comps){
+  const segs=[];
+  for(const c of comps){
+    const type=c[0], x=c[3], len=c[4], od=c[5], extra=c[7]||{};
+    if((type==='NoseCone'||type==='Transition') && extra.prof){
+      const n=extra.prof.length;
+      for(let i=0;i<n-1;i++) segs.push([x+len*i/(n-1), extra.prof[i], x+len*(i+1)/(n-1), extra.prof[i+1]]);
+    } else if(type==='BodyTube' && od){ segs.push([x, od/2, x+len, od/2]); }
+  }
+  segs.sort((a,b)=>a[0]-b[0]);
+  return segs;
+}
+function radiusAt(segs,x){
+  if(!segs.length) return 0;
+  for(const s of segs) if(x>=s[0]-0.05 && x<=s[2]+0.05){ const t=s[2]>s[0]?(x-s[0])/(s[2]-s[0]):0; return s[1]+(s[3]-s[1])*t; }
+  return x<segs[0][0] ? segs[0][1] : segs[segs.length-1][3];
+}
+function tunnel(sec){
+  head(sec,'Wind tunnel','A 3-D model of this airframe built from its actual .ork geometry, with the airflow along the body axis sketched past it (nose-first, as in a real tunnel test). The flow lines are a stylized, qualitative picture — not a CFD solution — showing roughly where air is displaced around the body.');
+  const comps=cur.comps;
+  if(!comps || !comps.length){
+    const dv=D.versions.filter(v=>v.comps && v.comps.length);
+    sec.appendChild(el('div',{class:'card'},`<p class="note">No 3-D geometry was captured for this version (older imports, before this view existed).${dv.length?' Try: '+dv.map(v=>v.short).join(', ')+'.':''}</p>`));
+    return;
+  }
+  const segs=buildEnvelope(comps);
+  const Lmm=Math.max(cur.length||0, ...segs.map(s=>s[2]));
+  const speeds=windList(cur).filter((w,i)=>i%8===0);
+  const c=el('div',{class:'controls'}); c.innerHTML=`<div class="ctl">Wind speed <select id="twSel">${speeds.map(w=>`<option value="${w}">${fmt(w,1)} m/s (${fmt(w/0.514444,1)} kt)</option>`).join('')}</select></div>`;
+  sec.appendChild(c);
+  const card=el('div',{class:'card'}); card.innerHTML='<div id="tunnelPlot" class="plot tall"></div><p class="sub" style="margin-top:8px">Drag to rotate, scroll to zoom. Body colour is the airframe; flow lines are coloured from slow (blue) to fast (red) where they are squeezed past the widest sections.</p>'; sec.appendChild(card);
+  const NX=56, NT=28, Lm=Lmm/1000;
+  const xs=[]; for(let i=0;i<=NX;i++) xs.push(i/NX*Lmm);
+  const R=xs.map(x=>radiusAt(segs,x)/1000);
+  const X=[],Y=[],Z=[];
+  for(let i=0;i<=NX;i++){ const rx=[],ry=[],rz=[]; for(let j=0;j<=NT;j++){ const th=j/NT*2*Math.PI; rx.push(xs[i]/1000); ry.push(R[i]*Math.cos(th)); rz.push(R[i]*Math.sin(th)); } X.push(rx); Y.push(ry); Z.push(rz); }
+  const bodyTrace={type:'surface',x:X,y:Y,z:Z,showscale:false,colorscale:[[0,css('--ink2')],[1,css('--ink2')]],lighting:{diffuse:0.9,specular:0.25,ambient:0.45},hoverinfo:'skip',name:'airframe'};
+  const finTraces=[];
+  for(const c2 of comps){
+    if(c2[0]!=='TrapezoidFinSet') continue;
+    const fx=c2[3], extra=c2[7]||{}, n=extra.n||3, pts=extra.pts||[], br=(extra.br!=null?extra.br:radiusAt(segs,fx))/1000;
+    for(let k=0;k<n;k++){ const th=k/n*2*Math.PI;
+      const vx=pts.map(p=>(fx+p[0])/1000), vr=pts.map(p=>br+p[1]/1000);
+      const vy=vr.map(r=>r*Math.cos(th)), vz=vr.map(r=>r*Math.sin(th));
+      finTraces.push({type:'mesh3d',x:vx,y:vy,z:vz,i:[0],j:[1],k:[2],color:css('--s3'),opacity:0.95,flatshading:true,hoverinfo:'skip',showlegend:false});
+      if(vx.length>3) finTraces.push({type:'mesh3d',x:vx,y:vy,z:vz,i:[0],j:[2],k:[3],color:css('--s3'),opacity:0.95,flatshading:true,hoverinfo:'skip',showlegend:false});
+    }
+  }
+  const draw=()=>{
+    const wind=+$('#twSel').value;
+    const lines=[]; const NR=9, NPT=70, Rmax=Math.max(...R)*2.6;
+    for(let r0i=0;r0i<NR;r0i++){
+      const ry0=(r0i+1)/NR*Rmax;
+      for(const sign of [1,-1]){
+        const lx=[],ly=[],lz=[],lc=[];
+        for(let p=0;p<=NPT;p++){
+          const x=-0.25*Lm + p/NPT*(1.5*Lm);
+          const xi=Math.max(0,Math.min(Lm,x));
+          const rBody=radiusAt(segs,xi*1000)/1000;
+          const disp = rBody>ry0 ? (rBody-ry0)*0.9+0.003 : Math.max(0,(rBody*rBody)/(ry0||1)*0.7);
+          lx.push(x); ly.push(sign*(ry0+disp)); lz.push(0);
+          lc.push(wind*(1+disp*7));
+        }
+        lines.push({type:'scatter3d',mode:'lines',x:lx,y:ly,z:lz,line:{color:lc,colorscale:[[0,'#4c7fdb'],[1,'#e0485a']],width:4},hoverinfo:'skip',showlegend:false});
+      }
+    }
+    Plotly.react('tunnelPlot',[bodyTrace,...finTraces,...lines],baseLayout({margin:{l:0,r:0,t:0,b:0},
+      scene:{xaxis:{title:'Axial, nose at left (m)',gridcolor:css('--line'),color:css('--ink2')},yaxis:{title:'m',gridcolor:css('--line'),color:css('--ink2')},zaxis:{title:'m',gridcolor:css('--line'),color:css('--ink2')},
+        aspectmode:'manual',aspectratio:{x:2.2,y:1,z:1},camera:{eye:{x:1.5,y:1.5,z:0.7}}}}),CFG);
+  };
+  $('#twSel').onchange=draw; draw();
+}
+
 /* ---------- WIND SWEEP ---------- */
 const METRICS = {
   apogee:{l:'Apogee (m AGL)',band:[236.2,251.5],line:TARGET_M,lt:'243.8 m target · Finals window shaded'},
@@ -163,7 +238,8 @@ function refShapes(m, xmax){
   return {shapes:sh,annotations:an};
 }
 function sweep(sec){
-  head(sec,'Wind sweep','All 123 simulations for this version: wind 0–10.3 m/s from SW, W and NW. Pick any measured quantity; hover a point for the run’s numbers.');
+  const nDir=new Set(cur.summary.dir).size;
+  head(sec,'Wind sweep',`${cur.summary.run.length} simulations for this version: wind 0–10.3 m/s from ${nDir} compass direction${nDir===1?'':'s'}. Pick any measured quantity; hover a point for the run's numbers.`);
   const c=el('div',{class:'controls'}); c.innerHTML=`<div class="ctl">Quantity <select id="mSel">${Object.entries(METRICS).map(([k,v])=>`<option value="${k}" ${k===state.metric?'selected':''}>${v.l}</option>`).join('')}</select></div>
    <div class="ctl"><label><input type="checkbox" id="allV"> overlay every version (wind from W)</label></div>`;
   sec.appendChild(c);
@@ -177,6 +253,31 @@ function sweep(sec){
     plot('sweepPlot',tr,{xaxis:ax('Wind speed (m/s)'),yaxis:ax(METRICS[m].l),shapes:ref.shapes,annotations:ref.annotations,legend:{orientation:'h',y:-0.15}});
   };
   $('#mSel').onchange=e=>{ state.metric=e.target.value; draw(); }; $('#allV').onchange=draw; draw();
+  fieldSensitivity(sec);
+}
+
+/* ---------- FIELD SENSITIVITY (rod angle / gustiness / temperature, west wind) ---------- */
+function arcScoreClient(apogee_m, ft){ const out = ft<37 ? 37-ft : ft>40 ? ft-40 : 0; return Math.abs(apogee_m*3.28084-800) + 4*out; }
+function fieldSensitivity(sec){
+  const s=cur.sensitivity; if(!s || !s.kt || !s.kt.length) return;
+  const n=s.kt.length, idx=[...Array(n).keys()];
+  const base=i=>s.angle[i]===0 && s.turb[i]===10 && s.temp[i]===15; // this version's main-sweep baseline conditions
+  head(sec,'Field conditions (west wind)','Holds wind direction at W and varies what a crew actually encounters or controls on launch day: rod angle pointed into the wind, gustiness, and air temperature (denser cold air vs. thinner hot air shifts apogee). Rows close to the baseline (0°, 10% turbulence, 15°C) match the main sweep above at the same wind speed.');
+  const card=el('div',{class:'card'}); sec.appendChild(card);
+  const rowsHtml=idx.slice().sort((a,b)=> s.kt[a]-s.kt[b] || s.temp[a]-s.temp[b] || s.angle[a]-s.angle[b] || s.turb[a]-s.turb[b])
+    .map(i=>`<tr class="${base(i)?'ok':''}"><td class="num">${fmt(s.kt[i]*0.514444,2)}</td><td class="num">${s.angle[i]}°</td><td class="num">${s.turb[i]}%</td><td class="num">${fmt(s.temp[i],0)}°C</td>
+      <td class="num">${fmt(s.apogee[i],1)}</td><td class="num">${fmt(s.ft[i],2)}</td><td class="num">${fmt(arcScoreClient(s.apogee[i],s.ft[i]),1)}</td>
+      <td class="num">${s.srail[i]==null?'—':fmt(s.srail[i],2)}</td></tr>`).join('');
+  card.innerHTML=`<div class="tablewrap" style="max-height:420px"><table><tr><th>Wind m/s</th><th class="num">Rod angle</th><th class="num">Turbulence</th><th class="num">Temp</th><th class="num">Apogee m</th><th class="num">Time s</th><th class="num">Score</th><th class="num">Rail-exit margin (cal)</th></tr>
+    ${rowsHtml}</table></div>`;
+  // quick field-tuning note: how much apogee shifts from cold to hot at calm wind, 0 deg, 10% turb
+  const calmCold=idx.find(i=>s.kt[i]===0&&s.angle[i]===0&&s.turb[i]===10&&s.temp[i]<0), calmHot=idx.find(i=>s.kt[i]===0&&s.angle[i]===0&&s.turb[i]===10&&s.temp[i]>20);
+  if(calmCold!==undefined && calmHot!==undefined){
+    const dApogee=s.apogee[calmHot]-s.apogee[calmCold];
+    const note=el('p',{class:'sub'}); note.style.marginTop='10px';
+    note.textContent=`Temperature alone shifts calm-air apogee by about ${fmt(dApogee,1)} m between a cold (${fmt(s.temp[calmCold],0)}°C) and a hot (${fmt(s.temp[calmHot],0)}°C) launch day — on a hot day the rocket flies ${dApogee>0?'higher':'lower'}; a ballast tweak or motor delay change can retune for the day's conditions.`;
+    card.appendChild(note);
+  }
 }
 
 /* ---------- FLIGHT PROFILES ---------- */
@@ -394,7 +495,7 @@ function method(sec){
   const c=el('div',{class:'card'}); c.innerHTML=`<div class="steps">
    <div class="step"><div><b>Load the design.</b> Each .ork file is opened with the OpenRocket 24.12 simulation engine (RK4 integrator, Barrowman aerodynamics). The motor is matched from OpenRocket's database.</div></div>
    <div class="step"><div><b>Set the launch site.</b> Brunswick, OH: 41.2381° N, 81.8418° W, 350 m elevation, standard atmosphere. Rail: ${cur.rail} m (6 ft, the ARC qualification minimum, for the TARC versions).</div></div>
-   <div class="step"><div><b>Sweep the wind.</b> 41 average wind speeds from 0 to 10.3 m/s (0–20 kt in 0.5 kt steps), each from three directions (225°, 270°, 315°), 10% turbulence intensity: 123 flights per version.</div></div>
+   <div class="step"><div><b>Sweep the wind.</b> 81 average wind speeds from 0 to 10.3 m/s (0–20 kt in 0.25 kt steps), each from all 8 compass directions (every 45°), 10% turbulence, 15°C: up to 648 flights per version (older versions on this site used a coarser 123-run, 3-direction grid). A separate 60-run field-conditions matrix, at the prevailing west wind, varies rod angle (0°/10° into the wind), turbulence (10%/20%) and air temperature (−10/15/35°C) to show the field-tuning effect of launch-day conditions.</div></div>
    <div class="step"><div><b>Record each flight.</b> Apogee, time to apogee, total flight time, rail-exit velocity and stability, max velocity/acceleration, deployment and ground-hit velocity, landing position, and the full time history.</div></div>
    <div class="step"><div><b>Score it.</b> ARC 2027 scoring: |altitude − 800 ft| + 4 × seconds outside the 37–40 s window (rules score in feet; shown here in SI otherwise).</div></div>
    <div class="step"><div><b>Check the rules.</b> 650 g max liftoff mass, 650 mm min length, T-80 tube ≥ 12 in plus a second diameter, ≤ 80 N·s approved motor, two eggs + approved altimeter, parachute with all parts tethered, ≥ 1/4 in rod or rail (Finals: 1 in rail).</div></div>

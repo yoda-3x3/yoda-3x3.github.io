@@ -15,8 +15,13 @@ import java.util.*;
 /**
  * flitetest sweep engine.
  * Usage: FliteTest rocket.ork outDir (railLength_m | static) [lat lon alt_m]
- * Writes summary.csv, trajectories.csv and meta.json (stability, mass, parts, motor).
- * Sweep: wind 0..20 kt in 0.5 kt steps from 225/270/315 deg, 10% turbulence.
+ * Writes summary.csv, trajectories.csv, sensitivity.csv and meta.json (stability, mass, parts, motor).
+ * Main sweep: wind 0..20 kt in 0.25 kt steps from 8 compass directions (every 45 deg), 10% turbulence,
+ * rod angle 0 deg, standard temperature -- this is the grid the site's heatmaps/overview charts use.
+ * Sensitivity matrix: a smaller, separate grid at the prevailing (270 deg / west) direction that
+ * varies launch rod angle (0 deg vs 10 deg into the wind), wind turbulence (10% vs 20%, i.e. steady vs
+ * gusty) and launch-day temperature (cold/standard/hot), to show how much those field conditions shift
+ * apogee and flight time versus the main sweep's baseline assumptions.
  */
 public class FliteTest {
     static String esc(String s) { return s.replace("\\", "\\\\").replace("\"", "\\\"").replaceAll("\\s", " "); }
@@ -132,17 +137,23 @@ public class FliteTest {
         sum.println("run,wind_kt,wind_mps,wind_from_deg,apogee_m,max_vel_mps,max_mach,time_to_apogee_s,flight_time_s,rod_exit_vel_mps,deploy_vel_mps,ground_hit_vel_mps,land_x_m,land_y_m,drift_m,apogee_x_m,apogee_y_m,min_stability_cal,stability_rod_exit_cal,max_accel_mps2");
         PrintWriter traj = new PrintWriter(new FileWriter(outDir + "/trajectories.csv"));
         traj.println("run,t,x,y,z,vz,v,stab,aoa_deg,accel");
-        int run = 0;
-        for (double dir : new double[]{225, 270, 315}) {
-            for (double kt = 0; kt <= 20 + 1e-9; kt += 0.5) {
-                run++;
+        PrintWriter sens = new PrintWriter(new FileWriter(outDir + "/sensitivity.csv"));
+        sens.println("run,wind_kt,wind_mps,wind_from_deg,rod_angle_deg,turbulence_pct,temp_c,apogee_m,flight_time_s,max_vel_mps,rod_exit_vel_mps,drift_m,stability_rod_exit_cal");
+
+        // one simulated run under arbitrary field conditions; writes a sweep row (and trajectory rows,
+        // when traj != null) tagged with `run`, returns the computed fields for callers that also want
+        // a one-line sensitivity-matrix row.
+        class Row { double apogee, ft, vmax, vrail, drift, srail; }
+        class Runner {
+            Row go(int run, double dir, double kt, double rodAngleDeg, double turbulence, double tempK, PrintWriter trajOut) throws Exception {
                 Simulation sim = base.copy();
                 SimulationOptions o = sim.getOptions();
                 o.setLaunchLatitude(lat); o.setLaunchLongitude(lon); o.setLaunchAltitude(alt);
-                o.setLaunchRodLength(rail); o.setLaunchRodAngle(0);
+                o.setLaunchRodLength(rail); o.setLaunchRodAngle(Math.toRadians(rodAngleDeg)); o.setLaunchRodDirection(Math.toRadians(dir));
                 o.setWindModelType(WindModelType.AVERAGE);
                 double mps = kt * 0.514444;
-                o.setWindSpeedAverage(mps); o.setWindTurbulenceIntensity(0.10); o.setWindDirection(Math.toRadians(dir));
+                o.setWindSpeedAverage(mps); o.setWindTurbulenceIntensity(turbulence); o.setWindDirection(Math.toRadians(dir));
+                o.setISAAtmosphere(false); o.setLaunchTemperature(tempK);
                 sim.simulate();
                 FlightData fd = sim.getSimulatedData();
                 FlightDataBranch b = fd.getBranch(0);
@@ -161,16 +172,53 @@ public class FliteTest {
                     if (Double.isNaN(minS) || s < minS) minS = s;
                 }
                 double lx = x.get(n - 1), ly = y.get(n - 1);
-                sum.printf(Locale.US, "%d,%.1f,%.4f,%.0f,%.3f,%.3f,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.3f%n",
+                sum.printf(Locale.US, "%d,%.2f,%.4f,%.0f,%.3f,%.3f,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.3f%n",
                         run, kt, mps, dir, fd.getMaxAltitude(), fd.getMaxVelocity(), fd.getMaxMachNumber(), fd.getTimeToApogee(), fd.getFlightTime(),
                         fd.getLaunchRodVelocity(), fd.getDeploymentVelocity(), fd.getGroundHitVelocity(), lx, ly, Math.hypot(lx, ly),
                         x.get(iAp), y.get(iAp), minS, rodS, fd.getMaxAcceleration());
-                for (int i = 0; i < n; i++)
-                    traj.printf(Locale.US, "%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.3f,%.3f%n", run, t.get(i), x.get(i), y.get(i), z.get(i), vz.get(i), vt.get(i), st.get(i), Math.toDegrees(aoa.get(i)), acc.get(i));
-                System.err.printf("run %d dir %.0f kt %.1f apogee %.1f m%n", run, dir, kt, fd.getMaxAltitude());
+                if (trajOut != null)
+                    for (int i = 0; i < n; i++)
+                        trajOut.printf(Locale.US, "%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.3f,%.3f%n", run, t.get(i), x.get(i), y.get(i), z.get(i), vz.get(i), vt.get(i), st.get(i), Math.toDegrees(aoa.get(i)), acc.get(i));
+                System.err.printf("run %d dir %.0f kt %.2f angle %.0f turb %.0f%% temp %.0fC apogee %.1f m%n", run, dir, kt, rodAngleDeg, turbulence * 100, tempK - 273.15, fd.getMaxAltitude());
+                Row row = new Row();
+                row.apogee = fd.getMaxAltitude(); row.ft = fd.getFlightTime(); row.vmax = fd.getMaxVelocity();
+                row.vrail = fd.getLaunchRodVelocity(); row.drift = Math.hypot(lx, ly); row.srail = rodS;
+                return row;
+            }
+        }
+        Runner R = new Runner();
+
+        // ---- main grid: 8 compass directions (every 45 deg) x wind 0..20 kt in 0.25 kt steps ----
+        // (baseline field conditions: rod angle 0 deg, 10% turbulence, standard/ISA-ish temperature)
+        final double STD_TEMP_K = 288.15; // 15 C
+        int run = 0;
+        for (double dir : new double[]{0, 45, 90, 135, 180, 225, 270, 315}) {
+            for (double kt = 0; kt <= 20 + 1e-9; kt += 0.25) {
+                run++;
+                R.go(run, dir, kt, 0, 0.10, STD_TEMP_K, traj);
             }
         }
         sum.close(); traj.close();
+
+        // ---- sensitivity matrix: prevailing (west, 270 deg) direction only, varying field conditions
+        // the crew actually controls or encounters on launch day: rod angle pointed into the wind,
+        // gustiness, and air temperature (which shifts air density and therefore apogee/duration). ----
+        int srun = 0;
+        for (double kt : new double[]{0, 5, 10, 15, 20}) {
+            for (double angle : new double[]{0, 10}) {
+                for (double turb : new double[]{0.10, 0.20}) {
+                    for (double tempC : new double[]{-10, 15, 35}) {
+                        srun++;
+                        Row row = R.go(100000 + srun, 270, kt, angle, turb, tempC + 273.15, null);
+                        sens.printf(Locale.US, "%d,%.2f,%.4f,%.0f,%.0f,%.0f,%.1f,%.3f,%.3f,%.3f,%.3f,%.3f,%s%n",
+                                srun, kt, kt * 0.514444, 270.0, angle, turb * 100, tempC, row.apogee, row.ft, row.vmax, row.vrail, row.drift,
+                                Double.isNaN(row.srail) ? "" : String.format(Locale.US, "%.4f", row.srail));
+                    }
+                }
+            }
+        }
+        sens.close();
+
         try (PrintWriter m = new PrintWriter(new FileWriter(outDir + "/meta.json"))) { m.print(meta); }
         System.exit(0);
     }

@@ -69,7 +69,8 @@ function sweep(orkPath, rail) { // rail = 'static' -> geometry/mass only (no swe
   }
   const meta = JSON.parse(fs.readFileSync(path.join(out, 'meta.json'), 'utf8'));
   if (rail === 'static') return { meta };
-  return { meta, sum: parseCsv(path.join(out, 'summary.csv')), traj: parseCsv(path.join(out, 'trajectories.csv')) };
+  const sensPath = path.join(out, 'sensitivity.csv');
+  return { meta, sum: parseCsv(path.join(out, 'summary.csv')), traj: parseCsv(path.join(out, 'trajectories.csv')), sens: fs.existsSync(sensPath) ? parseCsv(sensPath) : [] };
 }
 
 // 0.1 s steps for the first 12 s (boost/coast detail), 1 s after, plus the last sample.
@@ -142,8 +143,15 @@ function csvFor(sum) {
 
 const dwgNoFor = key => `FT-${key.toUpperCase().replace(/_/g, '-').slice(0, 14)}-001`;
 
+function csvForSens(sens) {
+  const head = 'run,wind_kt,wind_mps,wind_from_deg,rod_angle_deg,turbulence_pct,temp_c,apogee_m,flight_time_s,max_vel_mps,rod_exit_vel_mps,drift_m,stability_rod_exit_cal';
+  return head + '\n' + sens.map(s => [s.run, s.wind_kt.toFixed(2), s.wind_mps.toFixed(4), s.wind_from_deg.toFixed(0), s.rod_angle_deg.toFixed(0), s.turbulence_pct.toFixed(0), s.temp_c.toFixed(1),
+    s.apogee_m.toFixed(3), s.flight_time_s.toFixed(3), s.max_vel_mps.toFixed(3), s.rod_exit_vel_mps.toFixed(3), s.drift_m.toFixed(3),
+    s.stability_rod_exit_cal === null ? '' : s.stability_rod_exit_cal.toFixed(4)].join(',')).join('\n') + '\n';
+}
+
 function buildVersion(req, res, keys) {
-  const { meta, sum, traj } = res;
+  const { meta, sum, traj, sens } = res;
   const name = (req.name || meta.name || req.filename || 'Imported rocket').trim().slice(0, 80);
   let key = slug(name), n = 2;
   while (keys.has(key)) key = slug(name) + '_' + n++;
@@ -164,6 +172,15 @@ function buildVersion(req, res, keys) {
   const base = (req.filename || name + '.ork').replace(/[^\w.\- ()]+/g, '_');
   const stem = base.replace(/\.ork$/i, '');
   const files = { [`${key}/${stem}.ork`]: { mime: 'application/octet-stream', b64: req.ork_b64 }, [`${key}/${stem}_wind_sweep_results.csv`]: { mime: 'text/csv', b64: Buffer.from(csvFor(rowsOut)).toString('base64') } };
+  const SENS = { kt: [], angle: [], turb: [], temp: [], apogee: [], ft: [], vmax: [], vrail: [], drift: [], srail: [] };
+  if (sens && sens.length) {
+    for (const s of sens) {
+      SENS.kt.push(r(s.wind_kt, 2)); SENS.angle.push(s.rod_angle_deg); SENS.turb.push(s.turbulence_pct); SENS.temp.push(r(s.temp_c, 1));
+      SENS.apogee.push(r(s.apogee_m)); SENS.ft.push(r(s.flight_time_s)); SENS.vmax.push(r(s.max_vel_mps)); SENS.vrail.push(r(s.rod_exit_vel_mps));
+      SENS.drift.push(r(s.drift_m)); SENS.srail.push(r(s.stability_rod_exit_cal, 4));
+    }
+    files[`${key}/${stem}_field_sensitivity.csv`] = { mime: 'text/csv', b64: Buffer.from(csvForSens(sens)).toString('base64') };
+  }
   const tarc = a.checks.t80 && a.checks.eggs && a.checks.guide_ok;
   const calm = rowsOut.find(x => x.dir === 270 && x.wind === 0) || rowsOut[0];
   const dwg = `${key}/${stem}_drawing.svg`;
@@ -173,7 +190,7 @@ function buildVersion(req, res, keys) {
     stab: r(meta.stab_cal, 2), cg: r(meta.cg_mm, 1), cp: r(meta.cp_mm, 1), ref: r(meta.ref_mm, 1), motor: meta.motor, impulse: r(meta.impulse_ns, 1),
     chute: a.chute, ballast: a.ballast, guide: a.guide, tarc, checks: a.checks,
     note: (req.note || '').trim().slice(0, 600) || `Imported ${today()}${req.by ? ' by ' + req.by : ''} from ${base}. Swept automatically on GitHub Actions.`,
-    imported: true, uploaded_by: req.by || '', summary: S, traj: T, parts: meta.parts, files: Object.keys(files), drawing_img: dwg,
+    imported: true, uploaded_by: req.by || '', summary: S, traj: T, sensitivity: (sens && sens.length) ? SENS : undefined, parts: meta.parts, comps: meta.comps, files: Object.keys(files), drawing_img: dwg,
   };
   return { version, files };
 }
