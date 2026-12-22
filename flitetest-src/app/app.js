@@ -210,7 +210,7 @@ function tunnel(sec){
     }
     Plotly.react('tunnelPlot',[bodyTrace,...finTraces,...lines],baseLayout({margin:{l:0,r:0,t:0,b:0},
       scene:{xaxis:{title:'Axial, nose at left (m)',gridcolor:css('--line'),color:css('--ink2')},yaxis:{title:'m',gridcolor:css('--line'),color:css('--ink2')},zaxis:{title:'m',gridcolor:css('--line'),color:css('--ink2')},
-        aspectmode:'manual',aspectratio:{x:2.2,y:1,z:1},camera:{eye:{x:1.5,y:1.5,z:0.7}}}}),CFG);
+        aspectmode:'data',camera:{eye:{x:1.5,y:1.5,z:0.7}}}}),CFG);
   };
   $('#twSel').onchange=draw; draw();
 }
