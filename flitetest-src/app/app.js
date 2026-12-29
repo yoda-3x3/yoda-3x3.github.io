@@ -388,7 +388,7 @@ function recovery(sec){
 // transition → BT-60 booster, 29 mm motor mount, 3 fins, 1010 rail button, Jolly Logic AltimeterTwo.
 // US retail estimates, Dec 2026; actual prices vary by vendor and shipping.
 const BUDGET_TIERS = [
-  { name: 'Tier 1 — minimum flyable build', sub: 'One complete rocket, one motor, no spare parts.', items: [
+  { name: 'Tier 1 — minimum flyable build', sub: 'One complete rocket, one motor (plus a spare), no other spare parts.', items: [
     ['BT-80 tube (payload section) + NC-80 ogive nose cone', 18],
     ['BT-60 tube (booster, 300 mm)', 7],
     ['66→42 mm transition cone', 18],
@@ -399,24 +399,22 @@ const BUDGET_TIERS = [
     ['Parachute, 20–24 in nylon', 16],
     ['Nose ballast (lead shot, ~181 g)', 9],
     ['Egg capsule foam + bulkheads', 8],
-    ['29/40-120 motor casing (AeroTech RMS)', 38],
-    ['F27R-8 reload (AeroTech)', 22],
+    ['AeroTech F27-8R motor, 2-pack (single-use — 1 flight + 1 spare)', 49.49],
     ['Epoxy, sandpaper, recovery wadding', 15],
   ] },
   { name: 'Tier 2 — adds the real altimeter', sub: 'Everything in Tier 1, plus the AltimeterTwo and two more practice flights.', items: [
-    ['Jolly Logic AltimeterTwo', 58],
-    ['2 extra F27R-8 reloads (practice flights)', 44],
+    ['Jolly Logic AltimeterTwo', 79.99],
+    ['1 more F27-8R 2-pack (2 more practice flights)', 49.49],
     ['Fiberglass cloth + epoxy for fin fillets', 18],
     ['Spare parachute + shock cord', 18],
   ] },
-  { name: 'Tier 3 — practice-flight budget, spares', sub: 'Everything above, plus enough motors for a real practice season and crash insurance.', items: [
-    ['4 more F27R-8 reloads (5–6 total practice flights)', 88],
+  { name: 'Tier 3 — practice-flight budget, spares', sub: 'Everything above, plus enough motors for a real practice season, a rail, and crash insurance.', items: [
+    ['2 more F27-8R 2-packs (4 more practice flights)', 99],
     ['Spare nose cone + transition (crash insurance)', 35],
-    ['1010 launch rail, 6 ft', 45],
-    ['Second 29/40-120 casing (fly while one is being cleaned)', 38],
+    ['1010 launch rail, 6 ft', 179.99],
   ] },
   { name: 'Tier 4 — full competition-season kit', sub: 'Everything above, plus a backup altimeter and finishing supplies.', items: [
-    ['4 more F27R-8 reloads (8–10 total practice flights)', 88],
+    ['2 more F27-8R 2-packs (4 more practice flights)', 99],
     ['Spare fin set + booster tube', 25],
     ['Backup altimeter (PerfectFlite PNUT, TARC-legal)', 55],
     ['Finishing kit (primer, paint, fillers)', 25],
@@ -432,13 +430,13 @@ function budget(sec){
     c.innerHTML=`<h3>${tier.name}</h3><p class="sub">${tier.sub}</p>`;
     const tw=el('div',{class:'tablewrap',style:'max-height:none'}); const t=el('table');
     t.innerHTML='<tr><th>Part</th><th class="num">Price</th></tr>'+
-      tier.items.map(([n,p])=>`<tr><td>${n}</td><td class="num">$${p}</td></tr>`).join('')+
-      `<tr><td><b>Tier subtotal</b></td><td class="num"><b>$${tierTotal}</b></td></tr>`+
-      `<tr><td><b>Running total</b></td><td class="num"><b>$${running}</b></td></tr>`;
+      tier.items.map(([n,p])=>`<tr><td>${n}</td><td class="num">$${fmt(p,2)}</td></tr>`).join('')+
+      `<tr><td><b>Tier subtotal</b></td><td class="num"><b>$${fmt(tierTotal,2)}</b></td></tr>`+
+      `<tr><td><b>Running total</b></td><td class="num"><b>$${fmt(running,2)}</b></td></tr>`;
     tw.appendChild(t); c.appendChild(tw); g.appendChild(c);
   });
   const note=el('div',{class:'card',style:'margin-top:16px'});
-  note.innerHTML=`<h3>Notes</h3><p class="note">Eggs themselves (store-bought, for practice) are negligible cost and not counted. Prices are US retail estimates (Dec 2026) and vary by vendor, sale, and shipping — treat the tiers as a shape (what to buy first, then next), not exact invoices. This list targets the current motor (${cur.motor}) and airframe (${cur.ref} mm reference diameter, ${cur.length} mm long); switching motor or airframe changes the mount, casing, and reload line items.</p>`;
+  note.innerHTML=`<h3>Notes</h3><p class="note">Eggs themselves (store-bought, for practice) are negligible cost and not counted. The motor is single-use (sold as a 2-pack, not a reloadable casing), so each pack already includes one spare. Prices are current US retail estimates and vary by vendor, sale, and shipping — treat the tiers as a shape (what to buy first, then next), not exact invoices. This list targets the current motor (${cur.motor}) and airframe (${cur.ref} mm reference diameter, ${cur.length} mm long); switching motor or airframe changes the mount and motor line items.</p>`;
   sec.appendChild(note);
 }
 
